@@ -115,6 +115,9 @@ nav button.stage{border:1px solid var(--line);background:var(--bg);border-radius
 nav button.stage[aria-selected=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 body.nonadmin [data-del].locked{display:none!important}
 body.nonadmin td input[data-col]{pointer-events:none;border-color:transparent;background:transparent}
+.seqrow{cursor:pointer}
+.seqrow.os td:not(:last-child),.seqrow.fin td:not(:last-child){opacity:.5}
+.seqbrand{margin:14px 0 6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .pochips{display:flex;flex-wrap:wrap;gap:8px}.pochip{font:inherit;font-weight:700;border:1px solid var(--line);background:var(--card,#fff);color:inherit;border-radius:20px;padding:8px 16px;cursor:pointer;min-height:40px}.pochip small{opacity:.7;font-weight:600}.pochip[aria-pressed=true]{background:var(--accent,#0b5fff);border-color:var(--accent,#0b5fff);color:#fff}.porow{cursor:pointer}.porow:hover,.porow:focus{background:var(--hover,rgba(0,0,0,.05));outline:none}.porow.done{opacity:.55}
 </style>
 
@@ -146,7 +149,7 @@ var NON="NON PRESSURIZED",PRE="PRESSURIZED";
 var M=null, itemMap={}, db=null, downloads=null;
 var ME=null,TOK="",BASE=null;
 try{TOK=ls("tj.tok")||"";var _m=ls("tj.me");if(TOK&&_m)ME=JSON.parse(_m);else{TOK="";ME=null}}catch(e){TOK="";ME=null}
-var S={scans:[],boxes:[],picks:[],checks:[],po:[],logs:[],users:[],settings:{team:"TEAM JHAMES",perPage:80}};
+var S={scans:[],boxes:[],picks:[],checks:[],po:[],budone:[],osmark:[],logs:[],users:[],settings:{team:"TEAM JHAMES",perPage:80}};
 var unsub=[], tab="scan", loaded={scans:false,boxes:false,logs:false};
 var $=function(s,r){return (r||document).querySelector(s)};
 function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
@@ -178,6 +181,8 @@ function subscribe(){
   watch("printlog",db.collection("printlog"),"logs");
   watch("checks",db.collection("checks").where("day","==",day),"checks");
   watch("po",db.collection("po").where("day","==",day),"po");
+  watch("budone",db.collection("budone").where("day","==",day),"budone");
+  watch("osmark",db.collection("osmark").where("day","==",day),"osmark");
   if(ME&&ME.role==="admin")watch("users",db.collection("users"),"users");
 }
 function loadSettings(){
@@ -293,6 +298,7 @@ function pending(){var ps=printedSet(),seen={},out=[];turnRows().forEach(functio
 function render(){
   if(!db||!ME){return}
   ensureTab();
+  budoneNotify();
   renderTabs();
   if(tab==="scan")renderScan();else if(tab==="turn")renderTurn();else if(tab==="print")renderPrint();else if(tab==="pick")renderPick();else if(tab==="picks")renderPicks();else if(tab==="scans")renderScans();else if(tab==="dr")renderDR();else if(tab==="box")renderBox();else if(tab==="label")renderLabel();else if(tab==="master")renderMaster();else if(tab==="users")renderUsers();else if(tab==="po")renderPO();else if(tab==="audit")renderAudit();else renderMon();
 }
@@ -435,7 +441,8 @@ function pendList(){
     var si=storeInfo(c);
     var tags=Object.keys(bus).sort().map(function(bu){
       var done=list.every(function(i){return !i.by[bu]||i.picked===i.checked});
-      return '<span class="pill '+(done?"ok":"warn")+'">'+esc(bu)+(done?" tugma":" hindi pa tapos")+"</span>"}).join(" ");
+      var pd=budoneRec(c,bu,F.station,"");
+      return '<span class="pill '+(done?"ok":"warn")+'">'+esc(bu)+(done?" tugma":pd?" tapos na si picker, i-check na":" hindi pa tapos")+"</span>"}).join(" ");
     h+='<div style="margin:0 0 16px"><div class="row" style="align-items:center;margin-bottom:6px"><b>'+esc((si&&si[0])||"")+' <span class="mono">WC-'+esc(c)+"</span></b><span style=\"color:var(--muted)\">"+esc(Object.keys(bt).join(", "))+"</span>"+tags+
       '<button type="button" class="btn ghost sm" data-open="'+esc(c)+'" data-batch="'+esc(Object.keys(bt).length===1?Object.keys(bt)[0]:"")+'">Buksan</button></div>'+
       '<div class="tw"><table><thead><tr><th>BU</th><th>Brand</th><th>Description</th><th class="num">Napick</th><th class="num">Na-check</th><th>Status</th></tr></thead><tbody>'+
@@ -460,15 +467,19 @@ function scanLists(){
   else{
     h+='<div class="stat" style="margin-bottom:10px"><div><span>Napick</span><b class="bignum">'+fmt(r.picked)+'</b></div><div><span>Na-check</span><b class="bignum">'+fmt(r.checked)+'</b></div><div><span>Diperensya</span><b class="bignum">'+(r.checked-r.picked>0?"+":"")+fmt(r.checked-r.picked)+"</b></div></div>";
     if(r.nopick)h+='<div class="note warn">May '+r.nopick+" item na na-check pero walang pick. Tingnan sa kanan.</div>";
+    var dBus=r.bus.filter(function(bu){return budoneRec(c,bu,F.station,F.batch)}),wBus=r.bus.filter(function(bu){return !budoneRec(c,bu,F.station,F.batch)}),anyLeft=r.list.some(function(i){return i.checked<i.picked});
+    h+='<div class="note '+(wBus.length?"warn":"ok")+'" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span>'+(dBus.length?"Tapos na: <b>"+esc(dBus.join(", "))+"</b>. ":"")+(wBus.length?"Hinihintay pa: <b>"+esc(wBus.join(", "))+"</b>.":"Tapos na ang lahat ng BU.")+"</span>"+(dBus.length&&anyLeft?'<button type="button" class="btn sm" data-pack="">Pack all ng tapos na BU</button>':"")+"</div>";
     r.bus.forEach(function(bu){
       var rows=r.list.filter(function(i){return i.by[bu]}).sort(function(a,z){return String(a.brand).localeCompare(z.brand)||String(a.desc).localeCompare(z.desc)});
       var tot=rows.reduce(function(a,i){return a+i.by[bu]},0);
-      h+='<div style="margin:14px 0 6px;font-weight:700">'+esc(bu)+' <span style="color:var(--muted);font-weight:500">· '+fmt(tot)+" units · "+rows.length+" item</span></div>"+
+      var bd=budoneRec(c,bu,F.station,F.batch),left=rows.filter(function(i){return i.checked<i.picked}).length;
+      h+='<div class="row" style="margin:14px 0 6px;align-items:center"><b>'+esc(bu)+'</b><span style="color:var(--muted)">· '+fmt(tot)+" units · "+rows.length+" item</span>"+(bd?'<span class="pill ok">Tapos na si picker · '+clock(bd.ts)+(bd.by?" · "+esc(bd.by):"")+"</span>":'<span class="pill warn">Nagpi-pick pa</span>')+(left?'<button type="button" class="btn sm" data-pack="'+esc(bu)+'">Pack all item</button>':'<span class="pill ok">Naka-pack na</span>')+"</div>"+
        '<div class="tw" style="max-height:300px"><table><thead><tr><th>Brand</th><th>Description</th><th class="num">Napick</th><th class="num">Na-check</th><th>Status</th></tr></thead><tbody>'+
-       rows.map(function(i){return "<tr><td>"+esc(i.brand)+'</td><td class="wrap2">'+esc(i.desc||i.bc)+'</td><td class="num">'+i.by[bu]+'</td><td class="num">'+i.checked+"</td><td>"+itemPill(i)+"</td></tr>"}).join("")+"</tbody></table></div>";
+       rows.map(function(i){return "<tr><td>"+esc(i.brand)+'</td><td class="wrap2">'+esc(i.desc||i.bc)+'</td><td class="num">'+i.by[bu]+'</td><td class="num">'+i.checked+"</td><td>"+itemPill(i)+"</td></tr>"}).join("")+"</tbody></table></div>"+osNote(c,bu);
     });
   }
   pl.innerHTML=h;
+  [].forEach.call(pl.querySelectorAll("[data-pack]"),function(b){b.onclick=function(){packAll(b.dataset.pack)}});
   /* kanan: lahat ng na-check, pinagsama ang BU1 hanggang BU4 */
   var rows=r.scans.slice().sort(function(a,z){return z.ts-a.ts});
   if(!rows.length)sl.innerHTML='<div class="empty">Wala pang na-scan para sa WC-'+esc(c)+".</div>";
@@ -824,7 +835,9 @@ function buildPick(){
    '<div><label for="k-store">Store code</label><input id="k-store" class="mono" inputmode="numeric" autocomplete="off"></div></div>'+
    '<div id="k-card" class="look" style="margin-top:12px"></div></section>'+
    '<section class="card"><h2>I-scan ang napick</h2><div class="row"><div style="flex:2 1 180px"><label for="k-bc">Barcode</label><input id="k-bc" class="mono" autocomplete="off" inputmode="numeric"></div>'+
-   '<div style="width:90px"><label for="k-qty">Qty</label><input id="k-qty" class="mono" inputmode="numeric" value="1"></div><button class="btn" id="k-add">Idagdag</button></div><div id="k-item" class="look" style="margin-top:12px"></div></section></div>'+
+   '<div style="width:90px"><label for="k-qty">Qty</label><input id="k-qty" class="mono" inputmode="numeric" value="1"></div><button class="btn" id="k-add">Idagdag</button></div><div id="k-item" class="look" style="margin-top:12px"></div></section>'+
+   '<section class="card" id="k-seq-card"><h2>Ano ang pipickin (per brand)</h2><div id="k-seq"></div></section>'+
+   '<section class="card" id="k-done-card"><h2>Tapos na ang BU?</h2><div id="k-done"></div></section></div>'+
    '<div class="stack"><section class="card" id="k-po-card"><h2>P.O. ng store</h2><div id="k-po"></div></section><section class="card"><h2>Mga napick ko sa store na ito</h2><div id="k-list"></div></section></div></div>'+
    '<datalist id="dl-pickers"><option value="BU1"><option value="BU2"><option value="BU3"><option value="BU4"></datalist>'+batchList();
   $("#k-station").value=P.station;$("#k-picker").value=P.picker;$("#k-batch").value=P.batch;$("#k-store").value=P.store;
@@ -1111,6 +1124,7 @@ function poPicked(c){
   var m={};S.picks.forEach(function(r){if(r.store===c){var k=(r.picker||"")+"|"+r.barcode;m[k]=(m[k]||0)+r.qty}});return m;
 }
 function poCard(){
+  pickDone();pickSeq();
   var el=$("#k-po");if(!el)return;
   var c=pad4(P.store);
   if(!c){el.innerHTML='<div class="empty">Ilagay ang store code para makita ang P.O.</div>';return}
@@ -1119,7 +1133,7 @@ function poCard(){
   var bus=poBuList(rows),act=poActiveBu(bus),pk=poPicked(c);
   var shown=rows.filter(function(r){return act==="ALL"||(r.bu||"WALANG BU")===act});
   var tot=0,done=0;
-  var view=shown.map(function(r){var bu=r.bu||"WALANG BU",got=pk[(r.bu||"")+"|"+r.barcode]||0;tot+=r.qty;done+=Math.min(got,r.qty);return {r:r,bu:bu,got:got,left:Math.max(0,r.qty-got)}});
+  var view=shown.map(function(r){var bu=r.bu||"WALANG BU",got=pk[(r.bu||"")+"|"+r.barcode]||0,l0=Math.max(0,r.qty-got),osd=l0>0&&osIs(c,r.bu,r.barcode);tot+=r.qty-(osd?l0:0);done+=Math.min(got,r.qty);return {r:r,bu:bu,got:got,os:osd,left:osd?0:l0}});
   var hide=P.poHide!==false,vis=view.filter(function(v){return !hide||v.left>0});
   vis.sort(function(a,b){return (a.left===0)-(b.left===0)||a.bu.localeCompare(b.bu)||String(a.r.brand).localeCompare(String(b.r.brand))||String(a.r.desc).localeCompare(String(b.r.desc))});
   var h='<div class="pochips">'+bus.map(function(b){var on=act===b[0];return '<button type="button" class="pochip" data-pobu="'+esc(b[0])+'" aria-pressed="'+on+'">'+esc(b[0])+" <small>"+b[1]+"</small></button>"}).join("")+'<button type="button" class="pochip" data-pobu="ALL" aria-pressed="'+(act==="ALL")+'">Lahat</button></div>';
@@ -1127,7 +1141,7 @@ function poCard(){
   h+='<label style="display:flex;gap:8px;align-items:center;justify-content:flex-start;margin:0 0 8px;text-transform:none;font-size:13px;letter-spacing:0"><input style="width:auto;margin:0" type="checkbox" id="k-pohide"'+(hide?" checked":"")+"> Itago ang tapos na</label>";
   if(!vis.length)h+='<div class="note ok">Tapos na ang lahat ng P.O. dito.</div>';
   else h+='<div class="tw" style="max-height:440px"><table><thead><tr>'+(act==="ALL"?"<th>BU</th>":"")+'<th>Brand / Description</th><th class="num">Hiningi</th><th class="num">Napick</th><th class="num">Natitira</th></tr></thead><tbody>'+vis.map(function(v){
-    return '<tr class="porow'+(v.left===0?" done":"")+'" data-pobc="'+esc(v.r.barcode)+'" data-pobuu="'+esc(v.r.bu||"")+'" data-poleft="'+v.left+'" tabindex="0">'+(act==="ALL"?"<td><b>"+esc(v.bu)+"</b></td>":"")+'<td class="wrap2"><b>'+esc(v.r.brand)+"</b><br>"+esc(v.r.desc||v.r.barcode)+'</td><td class="num">'+v.r.qty+'</td><td class="num">'+v.got+'</td><td class="num">'+(v.left===0?'<span class="pill ok">Tapos</span>':'<b>'+v.left+"</b>")+"</td></tr>"}).join("")+"</tbody></table></div>";
+    return '<tr class="porow'+(v.left===0?" done":"")+'" data-pobc="'+esc(v.r.barcode)+'" data-pobuu="'+esc(v.r.bu||"")+'" data-poleft="'+v.left+'" tabindex="0">'+(act==="ALL"?"<td><b>"+esc(v.bu)+"</b></td>":"")+'<td class="wrap2"><b>'+esc(v.r.brand)+"</b><br>"+esc(v.r.desc||v.r.barcode)+'</td><td class="num">'+v.r.qty+'</td><td class="num">'+v.got+'</td><td class="num">'+(v.os?'<span class="pill bad">OS</span>':v.left===0?'<span class="pill ok">Tapos</span>':'<b>'+v.left+"</b>")+"</td></tr>"}).join("")+"</tbody></table></div>";
   el.innerHTML=h;
 }
 function poPick(bc,bu,left){
@@ -1271,7 +1285,7 @@ var API=((window.TJ_API||"")||ls("tj.api")||"").trim();
 if(/[?&]setup\b/.test(location.search))API="";
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
 function makeDb(){
-  var cache={scans:[],boxes:[],picks:[],printlog:[],checks:[],po:[],users:[]},settings=null,watchers=[],pending=0,lastVer=null,failed=false,lastMv="",lastPv="";
+  var cache={scans:[],boxes:[],picks:[],printlog:[],checks:[],po:[],budone:[],osmark:[],users:[]},settings=null,watchers=[],pending=0,lastVer=null,failed=false,lastMv="",lastPv="";
   function fire(w){
     if(w.col==="settings"){w.cb({exists:!!settings,data:function(){return settings||{}}});return}
     var rows=cache[w.col].filter(function(r){return !w.f||r[w.f]===w.v});
@@ -1284,7 +1298,7 @@ function makeDb(){
   function snap(){
     return getJSON("action=snap&day="+encodeURIComponent(curDay())+"&mv="+encodeURIComponent(lastMv)+"&pv="+encodeURIComponent(lastPv||"")).then(function(j){
       if(pending>0)return;
-      ["scans","boxes","picks","printlog","checks"].forEach(function(k){cache[k]=j[k]||[]});
+      ["scans","boxes","picks","printlog","checks","budone","osmark"].forEach(function(k){cache[k]=j[k]||[]});
       if(j.po)cache.po=j.po;else if(!("pv" in j))cache.po=[];
       lastPv=j.pv||null;
       cache.users=j.users||[];
@@ -1325,6 +1339,8 @@ function makeDb(){
       onSnapshot:query(name,null,null).onSnapshot,
       add:function(rec){var id=uid(),o={};for(var k in rec)o[k]=rec[k];o.id=id;if(ME)o.by=ME.name;
         return write({action:"add",col:name,id:id,rec:rec},function(){cache[name].push(o)}).then(function(){return {id:id}})},
+      addMany:function(recs){var items=recs.map(function(r){var id=uid(),o={};for(var k in r)o[k]=r[k];o.id=id;if(ME)o.by=ME.name;return {id:id,rec:r,o:o}});
+        return write({action:"add_many",col:name,recs:items.map(function(x){return {id:x.id,rec:x.rec}})},function(){items.forEach(function(x){cache[name].push(x.o)})})},
       doc:function(id){return {
         update:function(p){return write({action:"update",col:name,id:id,patch:p},function(){cache[name].forEach(function(r){if(r.id===id)for(var k in p)r[k]=p[k]})})},
         "delete":function(){return write({action:"del",col:name,id:id},function(){cache[name]=cache[name].filter(function(r){return r.id!==id})})}
@@ -1682,15 +1698,178 @@ function buildAudit(){
   $("#au-re").addEventListener("click",load);load();
 }
 
-/* ---------- undo ng sariling record (10 minuto) ---------- */
-var UNDO_MS=10*60000;
+/* ---------- LISTAHAN NG PIPICKIN PER BRAND + OS (picker) ---------- */
+function osRec(c,bu,bc){
+  var b=bu||"";
+  for(var i=0;i<S.osmark.length;i++){var r=S.osmark[i];if(r.store===c&&(r.bu||"")===b&&r.barcode===bc)return r}
+  return null;
+}
+function osIs(c,bu,bc){return !!osRec(c,bu,bc)}
+function pickSeq(){
+  var el=$("#k-seq");if(!el)return;
+  var c=pad4(P.store);
+  if(!c){el.innerHTML='<div class="empty">Ilagay ang store code.</div>';return}
+  var rows=poRows();
+  if(!rows.length){el.innerHTML='<div class="empty">'+(S.po.length?"Walang P.O. para sa store na ito ngayong araw.":"Wala pang na-upload na P.O. ngayong araw.")+"</div>";return}
+  var bus=poBuList(rows),act=poActiveBu(bus),pk=poPicked(c),groups={},left=0,osn=0,fin=0,all=!!P.seqAll;
+  rows.filter(function(r){return act==="ALL"||(r.bu||"WALANG BU")===act}).forEach(function(r){
+    var bu=r.bu||"WALANG BU",got=pk[(r.bu||"")+"|"+r.barcode]||0,l=Math.max(0,r.qty-got),os=osRec(c,r.bu,r.barcode),brand=String(r.brand||"WALANG BRAND").toUpperCase();
+    var k=(act==="ALL"?bu+"|":"")+brand,g=groups[k]||(groups[k]={bu:bu,brand:brand,rows:[],q:0,left:0});
+    var st=os&&l>0?"os":l===0?"fin":"";
+    g.rows.push({r:r,got:got,l:l,os:os,st:st});g.q+=r.qty;
+    if(st==="os")osn++;else if(st==="fin")fin++;else{g.left+=l;left+=l}
+  });
+  var keys=Object.keys(groups).sort(function(a,z){var A=groups[a],Z=groups[z];return A.bu.localeCompare(Z.bu)||A.brand.localeCompare(Z.brand)});
+  var h='<div class="stat" style="margin:0 0 10px"><div><span>Natitira pang ipick</span><b class="bignum">'+fmt(left)+'</b></div><div><span>Naka-OS</span><b class="bignum">'+osn+'</b></div><div><span>Tapos na</span><b class="bignum">'+fin+"</b></div></div>";
+  h+='<div style="color:var(--muted);margin:0 0 8px;font-size:13px">'+(act==="ALL"?"Lahat ng BU":esc(act))+' · naka-ayos per brand. I-tap ang linya para ilagay sa scan, o i-tap ang <b>OS</b> kung wala na talaga sa picking area.</div>';
+  var shownAny=false;
+  keys.forEach(function(k){
+    var g=groups[k],vis=g.rows.filter(function(x){return all||!x.st});
+    if(!vis.length)return;shownAny=true;
+    vis.sort(function(a,z){return (a.st===""?0:1)-(z.st===""?0:1)||String(a.r.desc).localeCompare(String(z.r.desc))});
+    h+='<div class="seqbrand"><b>'+(act==="ALL"?esc(g.bu)+" · ":"")+esc(g.brand)+'</b><span style="color:var(--muted)">natitira '+fmt(g.left)+" ng "+fmt(g.q)+"</span></div>"+
+     '<div class="tw"><table><thead><tr><th>Description</th><th class="num">Hiningi</th><th class="num">Napick</th><th class="num">Natitira</th><th></th></tr></thead><tbody>'+
+     vis.map(function(x){var r=x.r,bu=r.bu||"";
+       return '<tr class="seqrow'+(x.st?" "+x.st:"")+'" data-seqbc="'+esc(r.barcode)+'" data-sequ="'+esc(bu)+'" data-seql="'+x.l+'" tabindex="0"><td class="wrap2">'+esc(r.desc||r.barcode)+'</td><td class="num">'+r.qty+'</td><td class="num">'+x.got+'</td><td class="num">'+(x.st==="os"?'<span class="pill bad">OS</span>':x.st==="fin"?'<span class="pill ok">Tapos</span>':"<b>"+x.l+"</b>")+'</td><td>'+
+       (x.st==="os"?'<button type="button" class="btn ghost sm" data-sequndo="'+esc(r.barcode)+'" data-sequ="'+esc(bu)+'">Balik</button>':x.st==="fin"?"":'<button type="button" class="btn danger sm" data-seqos="'+esc(r.barcode)+'" data-sequ="'+esc(bu)+'">OS</button>')+"</td></tr>"}).join("")+"</tbody></table></div>";
+  });
+  if(!shownAny)h+='<div class="note ok">Wala nang natitirang ipick dito. I-click ang <b>Tapos na ang BU</b> sa ibaba.</div>';
+  if(osn+fin>0)h+='<div style="margin-top:10px"><button type="button" class="btn ghost sm" id="k-seqall">'+(all?"Itago ang tapos at OS":"Ipakita ang tapos at OS ("+(osn+fin)+")")+"</button></div>";
+  el.innerHTML=h;
+}
+function osMark(bc,bu){
+  var c=pad4(P.store);
+  if(!c||!P.batch.trim()){toast("Ilagay ang batch at store");return}
+  if(osRec(c,bu,bc))return;
+  var r=poRows().filter(function(x){return x.barcode===bc&&(x.bu||"")===bu})[0];if(!r)return;
+  var got=poPicked(c)[bu+"|"+bc]||0;
+  db.collection("osmark").add({day:day,ts:Date.now(),station:P.station,batch:nb(P.batch),store:c,bu:bu,barcode:bc,brand:r.brand||"",desc:r.desc||"",qty:Math.max(0,r.qty-got)})
+    .then(function(){toast("OS: "+(r.brand||"")+" "+(r.desc||bc))},function(e){banner("Hindi na-save ang OS: "+(e&&e.message)+" (na-update na ba ang Apps Script?)")});
+}
+document.addEventListener("click",function(e){
+  var t=e.target.closest&&e.target.closest("#k-seq");if(!t||!db)return;
+  var os=e.target.closest("[data-seqos]"),un=e.target.closest("[data-sequndo]"),row=e.target.closest(".seqrow");
+  if(os)return void osMark(os.dataset.seqos,os.dataset.sequ);
+  if(un){var rec=osRec(pad4(P.store),un.dataset.sequ,un.dataset.sequndo);if(rec)db.collection("osmark").doc(rec.id).delete().then(function(){toast("Binalik sa listahan")},function(er){banner(er&&er.message)});return}
+  if(e.target.closest("#k-seqall")){P.seqAll=!P.seqAll;pickSeq();return}
+  if(row&&row.dataset.seql!=="0")poPick(row.dataset.seqbc,row.dataset.sequ,Number(row.dataset.seql));
+});
+/* para kay checker: ano ang OS ng BU na ito */
+function osNote(c,bu){
+  var l=S.osmark.filter(function(r){return r.store===c&&(r.bu||"")===bu});
+  if(!l.length)return "";
+  return '<div class="note warn" style="margin:6px 0 0"><b>OS ('+l.length+" item, wala sa picking area):</b> "+l.map(function(r){return esc((r.brand?r.brand+" ":"")+(r.desc||r.barcode))+" ×"+r.qty}).join("; ")+"</div>";
+}
+
+/* ---------- BU DONE (picker) at PACK ALL (checker) ---------- */
+function budoneRec(c,bu,station,batch){
+  var b=nb(batch);
+  for(var i=0;i<S.budone.length;i++){var r=S.budone[i];
+    if(r.store===c&&r.bu===bu&&r.station===station&&(!b||nb(r.batch)===b))return r}
+  return null;
+}
+function budoneLocked(p){
+  return S.budone.some(function(d){return d.store===p.store&&d.station===p.station&&nb(d.batch)===nb(p.batch)&&d.bu===nb(p.picker)});
+}
+function pickDone(){
+  var el=$("#k-done");if(!el)return;
+  var c=pad4(P.store),bu=nb(P.picker);
+  if(!c||!bu){el.innerHTML='<div class="empty">Ilagay ang picker (BU) at store code.</div>';return}
+  var d=budoneRec(c,bu,P.station,P.batch);
+  if(d){
+    el.innerHTML='<div class="note ok" style="margin:0 0 10px">Tapos na ang <b>'+esc(bu)+'</b> sa WC-'+esc(c)+' ('+clock(d.ts)+(d.by?", "+esc(d.by):"")+'). Alam na ito ni checker.</div>'+
+     '<button type="button" class="btn ghost" id="k-done-undo">I-undo (may idadagdag pa)</button>';
+    return;
+  }
+  var picks=S.picks.filter(function(r){return r.store===c&&r.station===P.station&&nb(r.batch)===nb(P.batch)&&r.picker===bu}),qty=picks.reduce(function(a,r){return a+r.qty},0);
+  el.innerHTML='<div style="color:var(--muted);margin:0 0 10px">'+esc(bu)+' · WC-'+esc(c)+' · napick mo: <b>'+fmt(qty)+'</b> units. I-click kapag wala ka nang idadagdag. I-OS muna sa listahan sa taas ang mga wala na sa picking area.</div>'+
+   '<button type="button" class="btn" id="k-done-go">Tapos na ang '+esc(bu)+' sa store na ito</button>';
+}
+function pickDoneGo(){
+  var c=pad4(P.store),bu=nb(P.picker),b=nb(P.batch);
+  if(!c||!bu||!b){toast("Ilagay ang picker, batch at store");return}
+  if(budoneRec(c,bu,P.station,P.batch))return;
+  var picks=S.picks.filter(function(r){return r.store===c&&r.station===P.station&&nb(r.batch)===b&&r.picker===bu});
+  var left=0;
+  var osN=0;
+  poRows().forEach(function(r){if((r.bu||"")!==bu)return;if(osIs(c,r.bu,r.barcode)){osN++;return}var got=0;picks.forEach(function(p){if(p.barcode===r.barcode)got+=p.qty});left+=Math.max(0,r.qty-got)});
+  var msg="Tapos na ba ang "+bu+" sa WC-"+c+"?";
+  if(!picks.length)msg+="\n\nWala ka pang napick dito. Itutuloy pa rin?";
+  else if(left>0)msg+="\n\nMay natitira pang "+left+" unit sa P.O. na hindi pa napick at hindi pa naka-OS. Itutuloy pa rin?";
+  if(!confirm(msg))return;
+  var si=storeInfo(c);
+  db.collection("budone").add({day:day,ts:Date.now(),station:P.station,batch:b,store:c,storeName:(si&&si[0])||"",bu:bu,units:picks.reduce(function(a,r){return a+r.qty},0),left:left,os:osN})
+    .then(function(){toast("Tapos na ang "+bu+". Makikita na ito ni checker.")},function(e){banner("Hindi na-save: "+(e&&e.message)+" (na-update na ba ang Apps Script?)")});
+}
+document.addEventListener("click",function(e){
+  var t=e.target.closest&&e.target.closest("#k-done-go,#k-done-undo");if(!t||!db)return;
+  if(t.id==="k-done-go")return void pickDoneGo();
+  var d=budoneRec(pad4(P.store),nb(P.picker),P.station,P.batch);
+  if(d)db.collection("budone").doc(d.id).delete().then(function(){toast("Na-undo. Pwede ka na ulit magdagdag.")},function(er){banner(er&&er.message)});
+});
+
+/* paalala kay checker kapag may BU na natapos */
+var buSeen={};
+function budoneNotify(){
+  if(!ME||(ME.role!=="checker"&&ME.role!=="admin"))return;
+  S.budone.forEach(function(r){
+    if(buSeen[r.id])return;buSeen[r.id]=1;
+    if(Date.now()-(Number(r.ts)||0)>120000)return;
+    toast("Tapos na ang "+r.bu+" sa WC-"+r.store+(r.station!==F.station?" ("+String(r.station).replace("STATION ","S")+")":"")+(r.by?" · "+r.by:""));
+    try{camBeep()}catch(e){}
+  });
+}
+
+/* PACK ALL: isinasama sa scan ni checker ang napick na hindi pa na-check */
+var packBusy=false;
+function packAll(only){
+  if(packBusy)return;
+  var c=pad4(F.store);
+  if(!c){toast("Pumili muna ng store");return}
+  if(!F.checker.trim()){toast("Ilagay ang checker");return}
+  var r=cmpStore(c);
+  var bus=only?[only]:r.bus.filter(function(bu){return budoneRec(c,bu,F.station,F.batch)});
+  if(!bus.length){toast("Wala pang BU na tapos na");return}
+  var chk={};Object.keys(r.items).forEach(function(k){chk[k]=r.items[k].checked});
+  var recs=[],skip=[],units=0,si=storeInfo(c);
+  bus.forEach(function(bu){
+    Object.keys(r.items).forEach(function(bc){
+      var i=r.items[bc],q=i.by[bu];if(!q)return;
+      var add=Math.min(q,Math.max(0,i.picked-chk[bc]));if(add<=0)return;
+      var it=itemMap[bc],brand=String((it&&it[1])||i.brand||"").trim().toUpperCase();
+      if(!brand){skip.push(bc);return}
+      chk[bc]+=add;units+=add;
+      var pk=r.picks.filter(function(p){return p.barcode===bc&&p.picker===bu})[0];
+      recs.push({day:day,ts:Date.now(),station:F.station,batch:nb(F.batch)||(pk?nb(pk.batch):""),store:c,storeName:(si&&si[0])||"",barcode:bc,qty:add,tester:0,
+        brand:brand,desc:(it&&it[2])||i.desc||"",srp:it?it[5]:0,itemCode:it?it[3]:"",sap:it?it[4]:"",dr:drFor(c,F.type,brand),checker:F.checker.trim(),type:F.type});
+    });
+  });
+  if(skip.length)banner("Hindi na-pack (walang brand sa master, i-scan nang mano-mano): "+skip.join(", "),"warn");
+  if(!recs.length){toast("Naka-scan na ang lahat ng napick ng "+bus.join(", "));return}
+  var msg="I-pack ang "+recs.length+" item ("+fmt(units)+" units) ng "+bus.join(", ")+" bilang "+F.type+"?";
+  if(only&&!budoneRec(c,only,F.station,F.batch))msg="Hindi pa tapos si picker sa "+only+".\n\n"+msg;
+  msg+="\n\nKung may pressurized na item, i-scan ito nang hiwalay.";
+  if(!confirm(msg))return;
+  var tot=recs.length,n=0;packBusy=true;
+  function next(){
+    if(!recs.length)return Promise.resolve();
+    var part=recs.splice(0,15);
+    return db.collection("scans").addMany(part).then(function(){n+=part.length;toast("Nagpa-pack… "+n+"/"+tot);return next()});
+  }
+  next().then(function(){packBusy=false;toast("Na-pack na ang "+tot+" item. Pwede nang i-OK at mag-box.")},function(e){packBusy=false;banner("Hindi natapos ang pack all ("+n+"/"+tot+"): "+(e&&e.message))});
+}
+
+/* ---------- undo ng sariling pick/scan: hangga't hindi pa nila nalolock ang susunod na hakbang ---------- */
 function undoSync(){
   if(!ME||ME.role==="admin")return;
-  var now=Date.now();
   document.querySelectorAll("[data-del]").forEach(function(b){
     var col=b.dataset.del,list=S[col==="printlog"?"logs":col]||[],rec=null;
     for(var i=0;i<list.length;i++)if(list[i].id===b.dataset.id){rec=list[i];break}
-    var ok=col!=="printlog"&&rec&&rec.by===ME.name&&(now-(Number(rec.ts)||0))<=UNDO_MS;
+    var ok=false;
+    if(rec&&rec.by===ME.name){
+      if(col==="picks")ok=!budoneLocked(rec);
+      else if(col==="scans")ok=!checkRec(rec.store);
+    }
     b.classList.toggle("locked",!ok);
   });
 }
