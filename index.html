@@ -1141,7 +1141,7 @@ function poCard(){
   h+='<label style="display:flex;gap:8px;align-items:center;justify-content:flex-start;margin:0 0 8px;text-transform:none;font-size:13px;letter-spacing:0"><input style="width:auto;margin:0" type="checkbox" id="k-pohide"'+(hide?" checked":"")+"> Itago ang tapos na</label>";
   if(!vis.length)h+='<div class="note ok">Tapos na ang lahat ng P.O. dito.</div>';
   else h+='<div class="tw" style="max-height:440px"><table><thead><tr>'+(act==="ALL"?"<th>BU</th>":"")+'<th>Brand / Description</th><th class="num">Hiningi</th><th class="num">Napick</th><th class="num">Natitira</th></tr></thead><tbody>'+vis.map(function(v){
-    return '<tr class="porow'+(v.left===0?" done":"")+'" data-pobc="'+esc(v.r.barcode)+'" data-pobuu="'+esc(v.r.bu||"")+'" data-poleft="'+v.left+'" tabindex="0">'+(act==="ALL"?"<td><b>"+esc(v.bu)+"</b></td>":"")+'<td class="wrap2"><b>'+esc(v.r.brand)+"</b><br>"+esc(v.r.desc||v.r.barcode)+'</td><td class="num">'+v.r.qty+'</td><td class="num">'+v.got+'</td><td class="num">'+(v.os?'<span class="pill bad">OS</span>':v.left===0?'<span class="pill ok">Tapos</span>':'<b>'+v.left+"</b>")+"</td></tr>"}).join("")+"</tbody></table></div>";
+    return '<tr class="porow'+(v.left===0?" done":"")+'" data-pobc="'+esc(v.r.barcode)+'" data-pobuu="'+esc(v.r.bu||"")+'" data-poleft="'+v.left+'" tabindex="0">'+(act==="ALL"?"<td><b>"+esc(v.bu)+"</b></td>":"")+'<td class="wrap2"><b>'+esc(v.r.brand)+"</b><br>"+esc(v.r.desc||v.r.barcode)+"<br>"+bcHtml(v.r.barcode)+'</td><td class="num">'+v.r.qty+'</td><td class="num">'+v.got+'</td><td class="num">'+(v.os?'<span class="pill bad">OS</span>':v.left===0?'<span class="pill ok">Tapos</span>':'<b>'+v.left+"</b>")+"</td></tr>"}).join("")+"</tbody></table></div>";
   el.innerHTML=h;
 }
 function poPick(bc,bu,left){
@@ -1699,6 +1699,7 @@ function buildAudit(){
 }
 
 /* ---------- LISTAHAN NG PIPICKIN PER BRAND + OS (picker) ---------- */
+function bcHtml(bc){bc=String(bc||"");return '<span class="mono" style="color:var(--muted);font-size:12px">'+esc(bc.slice(0,-4))+'<b style="color:var(--ink)">'+esc(bc.slice(-4))+"</b></span>"}
 function osRec(c,bu,bc){
   var b=bu||"";
   for(var i=0;i<S.osmark.length;i++){var r=S.osmark[i];if(r.store===c&&(r.bu||"")===b&&r.barcode===bc)return r}
@@ -1730,7 +1731,7 @@ function pickSeq(){
     h+='<div class="seqbrand"><b>'+(act==="ALL"?esc(g.bu)+" · ":"")+esc(g.brand)+'</b><span style="color:var(--muted)">natitira '+fmt(g.left)+" ng "+fmt(g.q)+"</span></div>"+
      '<div class="tw"><table><thead><tr><th>Description</th><th class="num">Hiningi</th><th class="num">Napick</th><th class="num">Natitira</th><th></th></tr></thead><tbody>'+
      vis.map(function(x){var r=x.r,bu=r.bu||"";
-       return '<tr class="seqrow'+(x.st?" "+x.st:"")+'" data-seqbc="'+esc(r.barcode)+'" data-sequ="'+esc(bu)+'" data-seql="'+x.l+'" tabindex="0"><td class="wrap2">'+esc(r.desc||r.barcode)+'</td><td class="num">'+r.qty+'</td><td class="num">'+x.got+'</td><td class="num">'+(x.st==="os"?'<span class="pill bad">OS</span>':x.st==="fin"?'<span class="pill ok">Tapos</span>':"<b>"+x.l+"</b>")+'</td><td>'+
+       return '<tr class="seqrow'+(x.st?" "+x.st:"")+'" data-seqbc="'+esc(r.barcode)+'" data-sequ="'+esc(bu)+'" data-seql="'+x.l+'" tabindex="0"><td class="wrap2">'+esc(r.desc||r.barcode)+"<br>"+bcHtml(r.barcode)+'</td><td class="num">'+r.qty+'</td><td class="num">'+x.got+'</td><td class="num">'+(x.st==="os"?'<span class="pill bad">OS</span>':x.st==="fin"?'<span class="pill ok">Tapos</span>':"<b>"+x.l+"</b>")+'</td><td>'+
        (x.st==="os"?'<button type="button" class="btn ghost sm" data-sequndo="'+esc(r.barcode)+'" data-sequ="'+esc(bu)+'">Balik</button>':x.st==="fin"?"":'<button type="button" class="btn danger sm" data-seqos="'+esc(r.barcode)+'" data-sequ="'+esc(bu)+'">OS</button>')+"</td></tr>"}).join("")+"</tbody></table></div>";
   });
   if(!shownAny)h+='<div class="note ok">Wala nang natitirang ipick dito. I-click ang <b>Tapos na ang BU</b> sa ibaba.</div>';
