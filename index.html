@@ -149,7 +149,7 @@ var NON="NON PRESSURIZED",PRE="PRESSURIZED";
 var M=null, itemMap={}, db=null, downloads=null;
 var ME=null,TOK="",BASE=null;
 try{TOK=ls("tj.tok")||"";var _m=ls("tj.me");if(TOK&&_m)ME=JSON.parse(_m);else{TOK="";ME=null}}catch(e){TOK="";ME=null}
-var S={scans:[],boxes:[],picks:[],checks:[],po:[],budone:[],osmark:[],logs:[],users:[],settings:{team:"TEAM JHAMES",perPage:80}};
+var S={scans:[],boxes:[],picks:[],checks:[],po:[],jobs:[],budone:[],osmark:[],logs:[],users:[],settings:{team:"TEAM JHAMES",perPage:80}};
 var unsub=[], tab="scan", loaded={scans:false,boxes:false,logs:false};
 var $=function(s,r){return (r||document).querySelector(s)};
 function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
@@ -181,6 +181,7 @@ function subscribe(){
   watch("printlog",db.collection("printlog"),"logs");
   watch("checks",db.collection("checks").where("day","==",day),"checks");
   watch("po",db.collection("po").where("day","==",day),"po");
+  watch("jobs",db.collection("jobs").where("day","==",day),"jobs");
   watch("budone",db.collection("budone").where("day","==",day),"budone");
   watch("osmark",db.collection("osmark").where("day","==",day),"osmark");
   if(ME&&ME.role==="admin")watch("users",db.collection("users"),"users");
@@ -261,14 +262,14 @@ var TABS=[
   ["scan","Scan (checker)","ful","checker"],["picks","Picking (checker)","ful","checker"],["box","Box (boxer)","ful","checker"],
   ["dr","DR (encoder)","ful","encoder"],["print","Print","ful","encoder"],["label","Consignor label","ful","encoder"],
   ["turn","Turn over","ful","dispatcher"],
-  ["mon","Monitoring","ful","mon"],
+  ["mon","Monitoring","ful","mon"],["report","Report (araw-araw)","ful","mon"],
   ["master","Master file","mf",""],
-  ["po","P.O. upload","adm",""],["scans","Mga na-scan (ayusin)","adm",""],["users","Users","adm",""],["audit","Audit","adm",""]
+  ["po","P.O. upload","adm",""],["jobs","Job order","adm",""],["scans","Mga na-scan (ayusin)","adm",""],["users","Users","adm",""],["audit","Audit","adm",""]
 ];
 var STAGES=[["picker","1 · Picker"],["checker","2 · Checker"],["encoder","3 · Encoder"],["dispatcher","4 · Dispatcher"]];
 var GROUPS=[["ful","Fulfillment"],["mf","Master file"],["adm","Admin"]];
 function tabMeta(id){for(var i=0;i<TABS.length;i++)if(TABS[i][0]===id)return TABS[i];return null}
-function canTab(t){if(!ME)return false;if(ME.role==="admin")return true;return t[2]==="ful"&&(t[3]==="mon"||t[3]===ME.role)}
+function canTab(t){if(!ME)return false;if(ME.role==="admin")return true;if(t[0]==="report")return ME.role==="dispatcher";return t[2]==="ful"&&(t[3]==="mon"||t[3]===ME.role)}
 function myTabs(){return TABS.filter(canTab)}
 function ensureTab(){var m=tabMeta(tab);if(!m||!canTab(m)){var a=myTabs();tab=a.length?a[0][0]:"mon"}}
 function tabBtns(list){return '<div class="navrow">'+list.map(function(t){return '<button role="tab" data-tab="'+t[0]+'" aria-selected="'+(tab===t[0])+'">'+t[1]+"</button>"}).join("")+"</div>"}
@@ -286,7 +287,7 @@ function renderTabs(){
     h+='<div class="navrow stages">'+st.map(function(s,i){
       var c=s[0]==="encoder"&&pend?'<span class="count">'+pend+" DR</span>":s[0]==="dispatcher"?'<span class="count">'+turnRows().length+"</span>":"";
       return (i?'<span class="arr">→</span>':"")+'<button class="stage" data-stage="'+s[0]+'" aria-selected="'+(cur[3]===s[0])+'">'+s[1]+c+"</button>"}).join("");
-    if(inG.some(function(t){return t[3]==="mon"}))h+='<span class="sp"></span><button class="stage" data-stage="mon" aria-selected="'+(cur[3]==="mon")+'">Monitoring</button>';
+    if(inG.some(function(t){return t[3]==="mon"}))h+='<span class="sp"></span><button class="stage" data-stage="mon" aria-selected="'+(cur[3]==="mon")+'">'+(mine.some(function(t){return t[0]==="report"})?"Monitoring / Report":"Monitoring")+"</button>";
     h+="</div>";
     var sub=inG.filter(function(t){return t[3]===cur[3]});
     if(sub.length>1)h+=tabBtns(sub);
@@ -300,7 +301,7 @@ function render(){
   ensureTab();
   budoneNotify();
   renderTabs();
-  if(tab==="scan")renderScan();else if(tab==="turn")renderTurn();else if(tab==="print")renderPrint();else if(tab==="pick")renderPick();else if(tab==="picks")renderPicks();else if(tab==="scans")renderScans();else if(tab==="dr")renderDR();else if(tab==="box")renderBox();else if(tab==="label")renderLabel();else if(tab==="master")renderMaster();else if(tab==="users")renderUsers();else if(tab==="po")renderPO();else if(tab==="audit")renderAudit();else renderMon();
+  if(tab==="scan")renderScan();else if(tab==="turn")renderTurn();else if(tab==="print")renderPrint();else if(tab==="pick")renderPick();else if(tab==="picks")renderPicks();else if(tab==="scans")renderScans();else if(tab==="dr")renderDR();else if(tab==="box")renderBox();else if(tab==="label")renderLabel();else if(tab==="master")renderMaster();else if(tab==="users")renderUsers();else if(tab==="jobs")renderJobs();else if(tab==="po")renderPO();else if(tab==="audit")renderAudit();else if(tab==="report")renderReport();else renderMon();
 }
 
 /* ----- SCAN ----- */
@@ -603,6 +604,7 @@ function saveXlsx(name,sheets){
   var wb=XLSX.utils.book_new();
   sheets.forEach(function(s,i){var ws=XLSX.utils.aoa_to_sheet(s.rows);
     if(!s.plain)ws["!cols"]=[12,16,11,30,22,6,6,6,6,8,9,8,16,17,14].map(function(w){return {wch:w}});
+    if(s.cols)ws["!cols"]=s.cols.map(function(w){return {wch:w}});
     ws["!pageSetup"]={orientation:"landscape",fitToWidth:1,fitToHeight:1};
     XLSX.utils.book_append_sheet(wb,ws,String(s.name).replace(/[\\\/?*\[\]:]/g,"-").slice(0,31)||"Sheet"+(i+1))});
   var data=XLSX.write(wb,{type:"array",bookType:"xlsx"});
@@ -828,7 +830,7 @@ function renderDR(){
 var P={station:ls("tj.p.station")||"STATION 1",picker:ls("tj.p.picker")||"",batch:ls("tj.p.batch")||"",store:ls("tj.p.store")||""};
 function nb(v){return String(v||"").trim().toUpperCase()}
 function buildPick(){
-  $("#view").innerHTML='<div class="cols"><div class="stack"><section class="card"><h2>Picker, batch at store</h2><div class="grid">'+
+  $("#view").innerHTML='<div class="cols"><div class="stack"><section class="card" id="k-jobs-card" style="display:none"><h2>Mga trabaho ko</h2><div id="k-jobs"></div></section><section class="card"><h2>Picker, batch at store</h2><div class="grid">'+
    '<div><label for="k-station">Station</label><select id="k-station">'+[1,2,3,4,5].map(function(i){return "<option>STATION "+i+"</option>"}).join("")+"</select></div>"+
    '<div><label for="k-picker">Picker</label><input id="k-picker" list="dl-pickers" autocomplete="off" placeholder="hal. BU1"></div>'+
    '<div><label for="k-batch">Batch</label><input id="k-batch" list="dl-batches" autocomplete="off" placeholder="hal. BATCH 12"></div>'+
@@ -843,6 +845,8 @@ function buildPick(){
   $("#k-station").value=P.station;$("#k-picker").value=P.picker;$("#k-batch").value=P.batch;$("#k-store").value=P.store;
   ["station","picker","batch","store"].forEach(function(k){$("#k-"+k).addEventListener("input",function(e){P[k]=e.target.value;ls("tj.p."+k,P[k]);if(k==="store"){var bi=batchInfo(pad4(P.store));if(bi&&bi[4]){P.batch=bi[4];$("#k-batch").value=bi[4];ls("tj.p.batch",bi[4])}}if(k==="picker")P.poBu="";pickCard();pickList();poCard()})});
   $("#k-bc").addEventListener("input",pickLook);$("#k-qty").addEventListener("input",pickLook);
+  $("#k-jobs").addEventListener("click",function(e){var r=e.target.closest("[data-jstore]");if(r)jobOpen(r.dataset.jstore,r.dataset.jbu)});
+  $("#k-jobs").addEventListener("keydown",function(e){if(e.key==="Enter"){var r=e.target.closest&&e.target.closest("[data-jstore]");if(r)jobOpen(r.dataset.jstore,r.dataset.jbu)}});
   $("#k-po").addEventListener("click",function(e){var b=e.target.closest("[data-pobu]");if(b){P.poBu=b.dataset.pobu;if(/^BU\d+$/.test(P.poBu)){P.picker=P.poBu;ls("tj.p.picker",P.picker);$("#k-picker").value=P.picker;pickList()}poCard();return}var r=e.target.closest(".porow");if(r)poPick(r.dataset.pobc,r.dataset.pobuu,Number(r.dataset.poleft))});
   $("#k-po").addEventListener("keydown",function(e){if(e.key==="Enter"){var r=e.target.closest&&e.target.closest(".porow");if(r)poPick(r.dataset.pobc,r.dataset.pobuu,Number(r.dataset.poleft))}});
   $("#k-po").addEventListener("change",function(e){if(e.target.id==="k-pohide"){P.poHide=e.target.checked;poCard()}});
@@ -865,6 +869,7 @@ function addPick(){
   if(!store){toast("Ilagay ang store code");$("#k-store").focus();return}
   if(!bc){toast("I-scan ang barcode");$("#k-bc").focus();return}
   if(qty<=0){toast("Qty ay dapat higit sa 0");return}
+  if(!jobAllowed(store,nb(P.picker))){toast("Hindi naka-assign sa iyo ang "+nb(P.picker)+" sa WC-"+store+". Sabihin sa admin.");return}
   var it=itemMap[bc],si=storeInfo(store);
   var rec={day:day,ts:Date.now(),station:P.station,picker:nb(P.picker),batch:nb(P.batch),store:store,storeName:(si&&si[0])||"",barcode:bc,qty:qty,brand:it?it[1]:"",desc:it?it[2]:""};
   db.collection("picks").add(rec).then(function(){toast("Napick: "+(rec.brand||bc)+" × "+qty)},function(e){banner("Hindi na-save: "+(e&&e.message))});
@@ -878,7 +883,7 @@ function pickList(){
   el.innerHTML='<div class="stat" style="margin-bottom:10px"><div><span>Kabuuang qty</span><b class="bignum">'+fmt(rows.reduce(function(a,r){return a+r.qty},0))+'</b></div><div><span>Scans</span><b class="bignum">'+rows.length+'</b></div></div><div class="tw" style="max-height:420px"><table><thead><tr><th>Oras</th><th>Brand</th><th>Description</th><th class="num">Qty</th><th></th></tr></thead><tbody>'+
    rows.map(function(r){return '<tr><td class="mono">'+new Date(r.ts).toLocaleTimeString("en-GB",{timeZone:TZ,hour:"2-digit",minute:"2-digit"})+"</td><td>"+esc(r.brand)+'</td><td class="wrap2">'+esc(r.desc||r.barcode)+'</td><td class="num"><input data-col="picks" data-id="'+r.id+'" data-f="qty" value="'+r.qty+'"></td><td><button class="btn danger sm" data-del="picks" data-id="'+r.id+'">Bura</button></td></tr>'}).join("")+"</tbody></table></div>";
 }
-function renderPick(){if(!$("#k-bc"))buildPick();pickList();poCard();pickLook()}
+function renderPick(){if(!$("#k-bc"))buildPick();pickList();poCard();pickLook();jobCard()}
 
 /* ----- P.O. (upload ng admin, lalabas sa picker) ----- */
 function poExpand(recs){
@@ -1109,7 +1114,9 @@ function renderPO(){if(!$("#po-root"))buildPO();poCur()}
 /* ----- P.O. sa screen ng picker ----- */
 function poRows(){
   var c=pad4(P.store);if(!c)return [];
-  return S.po.filter(function(r){return r.store===c});
+  var rows=S.po.filter(function(r){return r.store===c});
+  if(jobOn())rows=rows.filter(function(r){return jobWho(c,r.bu||"WALANG BU")===ME.name});
+  return rows;
 }
 function poBuList(rows){
   var m={};rows.forEach(function(r){var b=r.bu||"WALANG BU";m[b]=(m[b]||0)+1});
@@ -1124,12 +1131,12 @@ function poPicked(c){
   var m={};S.picks.forEach(function(r){if(r.store===c){var k=(r.picker||"")+"|"+r.barcode;m[k]=(m[k]||0)+r.qty}});return m;
 }
 function poCard(){
-  pickDone();pickSeq();
+  jobSync();pickDone();pickSeq();
   var el=$("#k-po");if(!el)return;
   var c=pad4(P.store);
   if(!c){el.innerHTML='<div class="empty">Ilagay ang store code para makita ang P.O.</div>';return}
   var rows=poRows();
-  if(!rows.length){el.innerHTML='<div class="empty">'+(S.po.length?"Walang P.O. para sa store na ito ngayong araw.":"Wala pang na-upload na P.O. ngayong araw.")+"</div>";return}
+  if(!rows.length){el.innerHTML='<div class="empty">'+(S.po.length?(jobOn()?"Walang naka-assign sa iyo sa store na ito. Piliin ang store sa \"Mga trabaho ko\".":"Walang P.O. para sa store na ito ngayong araw."):"Wala pang na-upload na P.O. ngayong araw.")+"</div>";return}
   var bus=poBuList(rows),act=poActiveBu(bus),pk=poPicked(c);
   var shown=rows.filter(function(r){return act==="ALL"||(r.bu||"WALANG BU")===act});
   var tot=0,done=0;
@@ -1158,6 +1165,203 @@ function poLookInfo(bc){
   var other=rows.filter(function(r){return r.barcode===bc});
   if(other.length)return '<div style="margin-top:6px"><span class="pill warn">Hindi sa '+esc(me||"BU mo")+"</span> Para ito sa "+esc(other.map(function(r){return r.bu||"WALANG BU"}).join(", "))+"</div>";
   return '<div style="margin-top:6px"><span class="pill warn">Wala sa P.O. ng store na ito</span></div>';
+}
+
+/* ----- JOB ORDER: admin ang nag-aassign ng picker kada BU / kada store ----- */
+var JB={q:"",all:false};
+function jobKey(s,b){return s+"|"+b}
+function jobMap(){
+  if(S._jm&&S._jm.src===S.jobs)return S._jm.m;
+  var m={};S.jobs.forEach(function(j){m[jobKey(j.store,j.bu)]=j.picker||""});
+  S._jm={src:S.jobs,m:m};return m;
+}
+function jobSpec(store,bu){var m=jobMap();return m[jobKey(store,bu)]||""}
+function jobBatchMap(){
+  if(S._jb&&S._jb.src===S.jobs)return S._jb.m;
+  var m={};S.jobs.forEach(function(j){if(j.bu==="#B")m[j.store]={batch:j.batch||"",ord:Number(j.ord)||0,table:j.table||""}});
+  S._jb={src:S.jobs,m:m};return m;
+}
+function jobBatch(store){return jobBatchMap()[store]||null}
+function batchNo(b){var m=String(b||"").match(/(\d+)/);return m?Number(m[1]):9999}
+function jobWho(store,bu){var m=jobMap();return m[jobKey(store,bu)]||m[jobKey("*",bu)]||""}
+function jobHas(){return S.jobs.some(function(j){return j.bu!=="#B"})}
+function jobOn(){return !!ME&&ME.role==="picker"&&jobHas()}
+function jobPickers(){return S.users.filter(function(u){return u.role==="picker"&&u.active!==false}).map(function(u){return u.name}).sort()}
+function jobSet(items,clearBatch){
+  return db.jobSet(day,items,clearBatch).then(function(){toast("Na-save ang job order")},function(e){banner("Hindi na-save ang job order: "+(e&&e.message||e))});
+}
+// mga trabaho ni picker: [{store,bu,qty,got,done}]
+function jobMine(){
+  var by={};
+  S.po.forEach(function(r){var bu=r.bu||"WALANG BU";if(jobWho(r.store,bu)!==ME.name)return;var k=jobKey(r.store,bu),x=by[k]||(by[k]={store:r.store,bu:bu,qty:0,got:0,n:0});x.qty+=r.qty;x.n++});
+  var pk={};S.picks.forEach(function(p){var k=p.store+"|"+(p.picker||"")+"|"+p.barcode;pk[k]=(pk[k]||0)+p.qty});
+  S.po.forEach(function(r){var bu=r.bu||"WALANG BU",x=by[jobKey(r.store,bu)];if(x)x.got+=Math.min(r.qty,pk[r.store+"|"+(r.bu||"")+"|"+r.barcode]||0)});
+  var list=Object.keys(by).map(function(k){var x=by[k],jb=jobBatch(x.store);x.done=S.budone.some(function(d){return d.store===x.store&&d.bu===x.bu});x.batch=jb?jb.batch:"";x.ord=jb?jb.ord:99999;return x});
+  list.sort(function(a,b){return (a.done-b.done)||(batchNo(a.batch)-batchNo(b.batch))||(a.ord-b.ord)||a.bu.localeCompare(b.bu)||a.store.localeCompare(b.store)});
+  return list;
+}
+function jobCard(){
+  var card=$("#k-jobs-card"),el=$("#k-jobs");if(!card||!el)return;
+  if(!ME||ME.role!=="picker"){card.style.display="none";return}
+  card.style.display="";
+  if(!S.po.length){el.innerHTML='<div class="empty">Wala pang na-upload na P.O. ngayong araw.</div>';return}
+  if(!jobHas()){el.innerHTML='<div class="empty">Wala pang job order ngayong araw. Makikita mo ang lahat ng P.O. hanggang may i-assign ang admin.</div>';return}
+  var list=jobMine();
+  if(!list.length){el.innerHTML='<div class="empty">Wala pang naka-assign na trabaho sa iyo ngayong araw.</div>';return}
+  var open=list.filter(function(x){return !x.done}).length;
+  el.innerHTML='<div style="color:var(--muted);margin:0 0 8px">'+open+" ang hindi pa tapos, "+(list.length-open)+' ang tapos na. I-click ang trabaho para mabuksan.</div><div class="tw" style="max-height:340px"><table><thead><tr><th>Batch</th><th>Store</th><th>BU</th><th class="num">Napick</th><th class="num">Hiningi</th><th></th></tr></thead><tbody>'+
+   list.map(function(x,ix){var si=storeInfo(x.store),on=pad4(P.store)===x.store&&nb(P.picker)===x.bu,nx=!x.done&&list.findIndex(function(y){return !y.done})===ix;
+     return '<tr class="porow'+(x.done?" done":"")+'" data-jstore="'+esc(x.store)+'" data-jbu="'+esc(x.bu)+'" tabindex="0"'+(on?' style="outline:2px solid var(--accent,#0b5fff)"':"")+'><td><b>'+esc(x.batch||"—")+"</b></td><td class=\"wrap2\"><b>"+esc((si&&si[0])||"")+'</b> <span class="mono" style="color:var(--muted)">'+esc(x.store)+"</span></td><td><b>"+esc(x.bu)+'</b></td><td class="num">'+fmt(x.got)+'</td><td class="num">'+fmt(x.qty)+"</td><td>"+(x.done?'<span class="pill ok">Tapos</span>':on?'<span class="pill mute">Bukas</span>':nx?'<span class="pill warn">Susunod</span>':"")+"</td></tr>"}).join("")+"</tbody></table></div>";
+}
+function jobOpen(store,bu){
+  P.store=store;ls("tj.p.store",store);P.picker=/^BU\d+$/.test(bu)?bu:"";ls("tj.p.picker",P.picker);P.poBu="";
+  var jb=jobBatch(store),bi=batchInfo(store);if(jb&&jb.batch){P.batch=jb.batch;ls("tj.p.batch",P.batch)}else if(bi&&bi[4]){P.batch=bi[4];ls("tj.p.batch",bi[4])}
+  $("#k-store").value=P.store;$("#k-picker").value=P.picker;$("#k-batch").value=P.batch;
+  pickCard();pickList();poCard();jobCard();
+  var b=$("#k-bc");if(b)b.focus();
+}
+// Kapag picker at may job order: kung hindi naka-assign sa kanya ang BU na nakalagay, ilipat sa BU na naka-assign
+function jobSync(){
+  if(!jobOn())return;
+  var c=pad4(P.store);if(!c)return;
+  var jb0=jobBatch(c);
+  if(jb0&&jb0.batch&&nb(P.batch)!==nb(jb0.batch)){P.batch=jb0.batch;ls("tj.p.batch",P.batch);var bx=$("#k-batch");if(bx)bx.value=P.batch}
+  var mine=S.po.filter(function(r){return r.store===c&&jobWho(c,r.bu||"WALANG BU")===ME.name}).map(function(r){return r.bu||"WALANG BU"});
+  mine=mine.filter(function(b,i){return mine.indexOf(b)===i}).sort();
+  if(!mine.length||mine.indexOf(nb(P.picker))>=0)return;
+  P.picker=/^BU\d+$/.test(mine[0])?mine[0]:"";ls("tj.p.picker",P.picker);P.poBu="";
+  var pi=$("#k-picker");if(pi)pi.value=P.picker;
+  pickList();
+}
+function jobAllowed(store,bu){
+  if(!jobOn())return true;
+  return jobWho(store,bu||"WALANG BU")===ME.name;
+}
+
+/* ----- admin: Job order ----- */
+function renderJobs(){if(!$("#jb-root"))buildJobs();jbList()}
+function buildJobs(){
+  $("#view").innerHTML='<div id="jb-root" class="stack">'+
+   '<section class="card"><h2>Default na picker bawat BU</h2><p style="color:var(--muted);font-size:13px;margin:0 0 10px">Ang pipiliin dito ang mag-pipick ng BU na iyon sa lahat ng store ng P.O. Puwede mong baguhin ang isang store sa ibabang listahan.</p><div id="jb-def"></div></section>'+
+   '<section class="card"><h2>Batching ng araw na ito</h2><p style="color:var(--muted);font-size:13px;margin:0 0 10px">I-upload ang listahan ng batching (gaya ng BATCHING STORE sheet): store code, QTY, TABLE at BATCH. Ang batch na nasa unang store ng grupo ay para rin sa mga store sa ilalim nito hanggang sa susunod na BATCH. Ang pagkakasunod-sunod ng store sa listahan ang magiging pila ni picker.</p><div class="row" style="gap:12px;align-items:flex-end;flex-wrap:wrap"><div style="min-width:260px"><label for="bt-file">Excel o CSV</label><input id="bt-file" type="file" accept=".xlsx,.xlsm,.xls,.csv"></div><div id="bt-sum" style="color:var(--muted)"></div></div><div id="bt-prev"></div></section>'+
+   '<section class="card"><h2>Job order bawat store</h2><div class="row" style="gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px"><div style="min-width:240px"><label for="jb-q">Hanapin ang store</label><input id="jb-q" autocomplete="off" placeholder="pangalan o code"></div><div id="jb-sum" style="color:var(--muted)"></div></div><div id="jb-list"></div></section></div>';
+  $("#bt-file").addEventListener("change",btLoad);
+  $("#jb-root").addEventListener("click",function(e){if(e.target.id==="bt-save")btSave()});
+  $("#jb-q").addEventListener("input",function(e){JB.q=e.target.value;JB.all=false;jbList(true)});
+  $("#jb-root").addEventListener("change",function(e){
+    var t=e.target;if(t.tagName!=="SELECT")return;
+    var keepVal=t.value;t.blur(); // alisin ang focus para mag-refresh ang listahan
+    if(t.dataset.jdef!==undefined){jobSet([{store:"*",bu:t.dataset.jdef,picker:t.value}]);return}
+    if(t.dataset.jstore!==undefined){jobSet([{store:t.dataset.jstore,bu:t.dataset.jbu,picker:t.value}]);return}
+    if(t.dataset.jbatch!==undefined){var cur=jobBatch(t.dataset.jbatch)||{};jobSet([{store:t.dataset.jbatch,bu:"#B",batch:t.value,ord:cur.ord||0,table:cur.table||""}]);return}
+    if(t.dataset.jall!==undefined){ // buong store: lahat ng BU ng store
+      var st=t.dataset.jall,v=t.value;if(v==="")return;
+      var bus={};S.po.forEach(function(r){if(r.store===st)bus[r.bu||"WALANG BU"]=1});
+      jobSet(Object.keys(bus).map(function(b){return {store:st,bu:b,picker:v==="__def"?"":v}}));t.value="";
+    }
+  });
+  $("#jb-root").addEventListener("click",function(e){if(e.target.id==="jb-more"){JB.all=true;jbList(true)}});
+}
+function jbOpts(sel,first){
+  var ps=jobPickers();if(sel&&ps.indexOf(sel)<0)ps.push(sel);
+  return '<option value="">'+esc(first)+"</option>"+ps.map(function(n){return '<option value="'+esc(n)+'"'+(n===sel?" selected":"")+">"+esc(n)+"</option>"}).join("");
+}
+function jbList(force){
+  var root=$("#jb-root");if(!root)return;
+  var ae=document.activeElement;
+  if(!force&&ae&&root.contains(ae)&&ae.tagName==="SELECT")return; // huwag guluhin habang namimili
+  var def=$("#jb-def"),list=$("#jb-list"),sum=$("#jb-sum");
+  if(!S.po.length){def.innerHTML='<div class="empty">Wala pang P.O. sa araw na ito. Mag-upload muna sa P.O. upload.</div>';list.innerHTML="";sum.textContent="";return}
+  var buSet={},stores={};
+  S.po.forEach(function(r){var b=r.bu||"WALANG BU";buSet[b]=1;var s=stores[r.store]||(stores[r.store]={store:r.store,bus:{}});var x=s.bus[b]||(s.bus[b]={qty:0,got:0});x.qty+=r.qty});
+  var bus=Object.keys(buSet).sort(),ps=jobPickers();
+  if(!ps.length)def.innerHTML='<div class="note warn">Wala pang user na may role na <b>picker</b>. Gumawa muna sa Users tab.</div>';
+  else def.innerHTML='<div class="grid">'+bus.map(function(b){return '<div><label>'+esc(b)+'</label><select data-jdef="'+esc(b)+'">'+jbOpts(jobSpec("*",b),"(wala)")+"</select></div>"}).join("")+"</div>";
+  var pk={};S.picks.forEach(function(p){var k=p.store+"|"+(p.picker||"")+"|"+p.barcode;pk[k]=(pk[k]||0)+p.qty});
+  S.po.forEach(function(r){var b=r.bu||"WALANG BU";stores[r.store].bus[b].got+=Math.min(r.qty,pk[r.store+"|"+(r.bu||"")+"|"+r.barcode]||0)});
+  var q=JB.q.trim().toLowerCase(),arr=Object.keys(stores).map(function(k){var s=stores[k],si=storeInfo(k);s.name=(si&&si[0])||"";return s}).filter(function(s){return !q||s.store.indexOf(q)>=0||s.name.toLowerCase().indexOf(q)>=0});
+  arr.forEach(function(s){var jb=jobBatch(s.store);s.batch=jb?jb.batch:"";s.ord=jb?jb.ord:99999;s.table=jb?jb.table:""});
+  arr.sort(function(a,b){return (batchNo(a.batch)-batchNo(b.batch))||(a.ord-b.ord)||a.name.localeCompare(b.name)||a.store.localeCompare(b.store)});
+  var noBatch=arr.filter(function(s){return !s.batch}).length;
+  var unassigned=0;arr.forEach(function(s){bus.forEach(function(b){if(s.bus[b]&&!jobWho(s.store,b))unassigned++})});
+  sum.innerHTML=arr.length+" store"+(noBatch?' · <span class="pill warn">'+noBatch+" na walang batch</span>":"")+(unassigned?' · <span class="pill warn">'+unassigned+" BU na walang picker</span>":' · <span class="pill ok">Kumpleto ang assign</span>');
+  var shown=JB.all||q?arr:arr.slice(0,60);
+  var h='<div class="tw" style="max-height:620px"><table><thead><tr><th>Batch</th><th>Store</th><th>Buong store</th>'+bus.map(function(b){return "<th>"+esc(b)+"</th>"}).join("")+"</tr></thead><tbody>";
+  shown.forEach(function(s){
+    h+='<tr><td><select data-jbatch="'+esc(s.store)+'">'+batchOpts(s.batch)+'</select><div style="font-size:12px;color:var(--muted)">'+(s.batch?"pila "+(s.ord<99999?s.ord:"—")+(s.table?" · table "+esc(s.table):""):"")+'</div></td><td class="wrap2"><b>'+esc(s.name)+'</b> <span class="mono" style="color:var(--muted)">'+esc(s.store)+'</span></td><td><select data-jall="'+esc(s.store)+'"><option value="">(piliin)</option><option value="__def">Gamitin ang default</option>'+ps.map(function(n){return '<option value="'+esc(n)+'">'+esc(n)+"</option>"}).join("")+"</select></td>";
+    bus.forEach(function(b){
+      var x=s.bus[b];if(!x){h+='<td style="color:var(--muted)">—</td>';return}
+      var spec=jobSpec(s.store,b),dflt=jobSpec("*",b),done=S.budone.some(function(d){return d.store===s.store&&d.bu===b});
+      h+='<td><select data-jstore="'+esc(s.store)+'" data-jbu="'+esc(b)+'">'+jbOpts(spec,dflt?"(default: "+dflt+")":"(wala)")+'</select><div style="font-size:12px;color:var(--muted)">'+fmt(x.got)+" / "+fmt(x.qty)+(done?' <span class="pill ok">Tapos</span>':"")+"</div></td>";
+    });
+    h+="</tr>";
+  });
+  h+="</tbody></table></div>"+(shown.length<arr.length?'<div class="row" style="margin-top:10px"><button class="btn ghost" id="jb-more">Ipakita lahat ('+arr.length+" store)</button></div>":"");
+  list.innerHTML=h;
+}
+
+function batchOpts(sel){
+  var o='<option value="">(wala)</option>',has=false;
+  for(var i=1;i<=40;i++){var v="BATCH "+i;if(v===sel)has=true;o+='<option value="'+v+'"'+(v===sel?" selected":"")+">"+v+"</option>"}
+  if(sel&&!has)o+='<option value="'+esc(sel)+'" selected>'+esc(sel)+"</option>";
+  return o;
+}
+/* ----- batching (upload ng admin) ----- */
+var BT={rows:[]};
+function btLoad(e){
+  var f=e.target.files&&e.target.files[0];if(!f)return;
+  var rd=new FileReader();$("#bt-prev").innerHTML='<p style="color:var(--muted)">Binabasa...</p>';
+  rd.onload=function(){
+    try{
+      var wb=XLSX.read(rd.result,{type:"array",cellDates:false});
+      var names=wb.SheetNames,pick=names.filter(function(n){return /batch/i.test(n)})[0]||names[0];
+      var aoa=XLSX.utils.sheet_to_json(wb.Sheets[pick],{header:1,raw:true,defval:""});
+      btParse(aoa,pick);
+    }catch(er){$("#bt-prev").innerHTML='<div class="note bad">Hindi mabasa ang file: '+esc(er&&er.message||er)+"</div>"}
+  };
+  rd.readAsArrayBuffer(f);
+}
+function btParse(aoa,sheet){
+  var h=-1,C={};
+  for(var r=0;r<Math.min(aoa.length,30)&&h<0;r++){var row=aoa[r]||[];
+    for(var c=0;c<row.length;c++){var t=String(row[c]).replace(/\s+/g," ").trim();
+      if(/^store\s*code$/i.test(t)&&C.store===undefined){C.store=c}
+      else if(/^qty$/i.test(t)&&C.qty===undefined)C.qty=c;
+      else if(/^table$/i.test(t)&&C.table===undefined)C.table=c;
+      else if(/^batch$/i.test(t)&&C.batch===undefined)C.batch=c;
+      else if(/^store\s*name$/i.test(t)&&C.name===undefined)C.name=c}
+    if(C.store!==undefined&&C.batch!==undefined)h=r;else C={}}
+  if(h<0){$("#bt-prev").innerHTML='<div class="note bad">Hindi makita ang STORE CODE at BATCH na column. Siguraduhing may mga pamagat na "STORE CODE" at "BATCH".</div>';BT.rows=[];return}
+  var cur="",out=[],seen={},dup=0;
+  for(var i=h+1;i<aoa.length;i++){
+    var rw=aoa[i]||[],code=String(rw[C.store]==null?"":rw[C.store]).replace(/['\s]/g,"").replace(/\.0+$/,"");
+    if(!/^\d{1,5}$/.test(code))continue;
+    var b=String(rw[C.batch]==null?"":rw[C.batch]).replace(/\s+/g," ").trim().toUpperCase();
+    if(b){var m=b.match(/(\d+)/);cur=m?"BATCH "+Number(m[1]):b}
+    var st=pad4(code);if(seen[st]){dup++;continue}seen[st]=1;
+    out.push({store:st,bu:"#B",batch:cur,ord:out.length+1,table:C.table!==undefined?String(rw[C.table]==null?"":rw[C.table]).trim():"",qty:C.qty!==undefined?Math.round(num(rw[C.qty])):0});
+  }
+  BT.rows=out.filter(function(x){return x.batch});
+  var po={};S.po.forEach(function(r){po[r.store]=1});
+  var have={};BT.rows.forEach(function(x){have[x.store]=1});
+  var miss=Object.keys(po).filter(function(s){return !have[s]});
+  var batches={};BT.rows.forEach(function(x){batches[x.batch]=(batches[x.batch]||0)+1});
+  var bk=Object.keys(batches).sort(function(a,b){return batchNo(a)-batchNo(b)});
+  var hh='<div class="stat" style="margin:12px 0"><div><span>Store</span><b class="bignum">'+BT.rows.length+'</b></div><div><span>Batch</span><b class="bignum">'+bk.length+"</b></div></div>";
+  hh+='<div style="color:var(--muted);margin-bottom:8px">'+bk.slice(0,40).map(function(k){return esc(k)+" ("+batches[k]+")"}).join(" · ")+"</div>";
+  if(dup)hh+='<div class="note warn" style="margin-bottom:8px">'+dup+" store na paulit-ulit sa listahan. Ang una lang ang kinuha.</div>";
+  if(S.po.length&&miss.length)hh+='<div class="note warn" style="margin-bottom:8px">'+miss.length+" store sa P.O. ang wala sa listahan ng batching: "+esc(miss.slice(0,12).join(", "))+(miss.length>12?"...":"")+". Puwede mo silang lagyan ng batch sa ibabang listahan.</div>";
+  hh+='<div class="tw" style="max-height:220px"><table><thead><tr><th>Pila</th><th>Batch</th><th>Store</th><th>Table</th><th class="num">Qty</th></tr></thead><tbody>'+BT.rows.slice(0,80).map(function(x){var si=storeInfo(x.store);return "<tr><td>"+x.ord+"</td><td><b>"+esc(x.batch)+"</b></td><td>"+esc((si&&si[0])||"")+' <span class="mono" style="color:var(--muted)">'+esc(x.store)+"</span></td><td>"+esc(x.table)+'</td><td class="num">'+fmt(x.qty)+"</td></tr>"}).join("")+"</tbody></table></div>";
+  if(BT.rows.length)hh+='<div class="row" style="margin-top:10px"><button class="btn" id="bt-save">I-save ang batching ng araw na ito</button></div>';
+  $("#bt-prev").innerHTML=hh;
+}
+function btSave(){
+  if(!BT.rows.length)return;
+  var rows=BT.rows.slice(),b=$("#bt-save");if(b){b.disabled=true;b.textContent="Sine-save..."}
+  var chunks=[];for(var i=0;i<rows.length;i+=300)chunks.push(rows.slice(i,i+300));
+  var p=Promise.resolve();
+  chunks.forEach(function(ch,k){p=p.then(function(){return db.jobSet(day,ch.map(function(x){return {store:x.store,bu:"#B",batch:x.batch,ord:x.ord,table:x.table}}),k===0)})});
+  p.then(function(){toast("Na-save ang batching ("+rows.length+" store)");BT.rows=[];var f=$("#bt-file");if(f)f.value="";$("#bt-prev").innerHTML='<div class="note ok" style="margin-top:12px">Na-save na. Makikita na ni picker ang batch at pila sa Mga trabaho ko.</div>'},function(e){var bb=$("#bt-save");if(bb){bb.disabled=false;bb.textContent="I-save ang batching ng araw na ito"}banner("Hindi na-save ang batching: "+(e&&e.message||e))});
 }
 
 /* ----- PICKING (checker view) ----- */
@@ -1285,7 +1489,7 @@ var API=((window.TJ_API||"")||ls("tj.api")||"").trim();
 if(/[?&]setup\b/.test(location.search))API="";
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
 function makeDb(){
-  var cache={scans:[],boxes:[],picks:[],printlog:[],checks:[],po:[],budone:[],osmark:[],users:[]},settings=null,watchers=[],pending=0,lastVer=null,failed=false,lastMv="",lastPv="";
+  var cache={scans:[],boxes:[],picks:[],printlog:[],checks:[],po:[],jobs:[],budone:[],osmark:[],users:[]},settings=null,watchers=[],pending=0,lastVer=null,failed=false,lastMv="",lastPv="";
   function fire(w){
     if(w.col==="settings"){w.cb({exists:!!settings,data:function(){return settings||{}}});return}
     var rows=cache[w.col].filter(function(r){return !w.f||r[w.f]===w.v});
@@ -1298,7 +1502,7 @@ function makeDb(){
   function snap(){
     return getJSON("action=snap&day="+encodeURIComponent(curDay())+"&mv="+encodeURIComponent(lastMv)+"&pv="+encodeURIComponent(lastPv||"")).then(function(j){
       if(pending>0)return;
-      ["scans","boxes","picks","printlog","checks","budone","osmark"].forEach(function(k){cache[k]=j[k]||[]});
+      ["scans","boxes","picks","printlog","checks","budone","osmark","jobs"].forEach(function(k){cache[k]=j[k]||[]});
       if(j.po)cache.po=j.po;else if(!("pv" in j))cache.po=[];
       lastPv=j.pv||null;
       cache.users=j.users||[];
@@ -1333,6 +1537,10 @@ function makeDb(){
     audit:function(){return getJSON("action=audit")},
     poImport:function(d,recs,replace){return write({action:"po_import",day:d,recs:recs,replace:!!replace})},
     poClear:function(d){return write({action:"po_clear",day:d})},
+    jobSet:function(d,items,clearBatch){return write({action:"job_set",day:d,items:items,clearBatch:!!clearBatch},function(){
+      if(clearBatch)cache.jobs=cache.jobs.filter(function(j){return j.bu!=="#B"});
+      items.forEach(function(it){var rest=cache.jobs.filter(function(j){return !(j.store===it.store&&j.bu===it.bu)});
+        if(it.bu==="#B"?it.batch:it.picker){var o={id:"tmp"+uid(),day:d,store:it.store,bu:it.bu,picker:it.picker||""};if(it.bu==="#B"){o.batch=it.batch;o.ord=it.ord;o.table=it.table}rest.push(o)}cache.jobs=rest})})},
     setDr:function(ids,dr){return write({action:"dr",ids:ids,dr:dr},function(){cache.scans.forEach(function(r){if(ids.indexOf(r.id)>=0)r.dr=dr})})},
     collection:function(name){return {
       where:function(f,op,v){return query(name,f,v)},
@@ -1711,7 +1919,7 @@ function pickSeq(){
   var c=pad4(P.store);
   if(!c){el.innerHTML='<div class="empty">Ilagay ang store code.</div>';return}
   var rows=poRows();
-  if(!rows.length){el.innerHTML='<div class="empty">'+(S.po.length?"Walang P.O. para sa store na ito ngayong araw.":"Wala pang na-upload na P.O. ngayong araw.")+"</div>";return}
+  if(!rows.length){el.innerHTML='<div class="empty">'+(S.po.length?(jobOn()?"Walang naka-assign sa iyo sa store na ito. Piliin ang store sa \"Mga trabaho ko\".":"Walang P.O. para sa store na ito ngayong araw."):"Wala pang na-upload na P.O. ngayong araw.")+"</div>";return}
   var bus=poBuList(rows),act=poActiveBu(bus),pk=poPicked(c),groups={},left=0,osn=0,fin=0,all=!!P.seqAll;
   rows.filter(function(r){return act==="ALL"||(r.bu||"WALANG BU")===act}).forEach(function(r){
     var bu=r.bu||"WALANG BU",got=pk[(r.bu||"")+"|"+r.barcode]||0,l=Math.max(0,r.qty-got),os=osRec(c,r.bu,r.barcode),brand=String(r.brand||"WALANG BRAND").toUpperCase();
@@ -1876,6 +2084,87 @@ function undoSync(){
 }
 new MutationObserver(undoSync).observe($("#view"),{childList:true,subtree:true});
 setInterval(undoSync,15000);
+
+/* ---------- REPORT ARAW-ARAW (admin at dispatcher) ---------- */
+var RP={q:"",d:null};
+function reportData(){
+  var stores={},groups={},gOrder=[],boxBy={};
+  function st(c){return stores[c]||(stores[c]={code:c,sname:"",stn:{},po:0,hasPo:false,qty:0,tester:0,boxes:0,wt:0})}
+  S.po.forEach(function(r){var x=st(r.store);x.po+=r.qty;x.hasPo=true});
+  S.scans.forEach(function(r){
+    var x=st(r.store);x.qty+=r.qty;x.tester+=r.tester||0;x.stn[r.station]=(x.stn[r.station]||0)+r.qty;if(!x.sname&&r.storeName)x.sname=r.storeName;
+    var t=r.type||NON,k=r.store+"|"+t+"|"+r.brand,g=groups[k];
+    if(!g){g=groups[k]={store:r.store,type:t,brand:r.brand,station:r.station,qty:0,tester:0,sku:{}};gOrder.push(g)}
+    g.qty+=r.qty;g.tester+=r.tester||0;g.sku[r.barcode]=1;
+  });
+  S.boxes.forEach(function(b){
+    var x=st(b.store);x.boxes+=b.ctns||0;x.wt+=b.weight||0;if(!Object.keys(x.stn).length&&b.station)x.stn[b.station]=0;
+    var k=b.store+"|"+(b.type||NON);boxBy[k]=(boxBy[k]||0)+(b.ctns||0);
+  });
+  Object.keys(stores).forEach(function(c){
+    var x=stores[c],bi=batchInfo(c),si=storeInfo(c);
+    x.name=(si&&si[0])||(bi&&bi[1])||x.sname||"";
+    x.area=(si&&si[1])||"";
+    x.target=x.hasPo?x.po:(bi?bi[2]:0);
+    var ks=Object.keys(x.stn).sort(function(a,z){return x.stn[z]-x.stn[a]});
+    x.station=ks[0]||(bi&&bi[3]?"STATION "+bi[3]:"(WALANG STATION)");
+    x.os=x.target-x.qty;
+  });
+  var rows=gOrder.map(function(g){var x=stores[g.store];
+    return {station:g.station,code:g.store,name:x.name,dr:drLabel(drFor(g.store,g.type,g.brand)),brand:g.brand,qty:g.qty,tester:g.tester,sku:Object.keys(g.sku).length,type:g.type===NON?"NON PRESS":"PRESS",tkey:g.type,area:x.area}});
+  rows.sort(function(a,z){return String(a.station).localeCompare(String(z.station))||a.code.localeCompare(z.code)||typeRank(a.tkey)-typeRank(z.tkey)||String(a.dr).localeCompare(String(z.dr))||String(a.brand).localeCompare(String(z.brand))});
+  var seen={};rows.forEach(function(r){var k=r.code+"|"+r.tkey;r.box=seen[k]?"":(boxBy[k]||"");seen[k]=1});
+  var stn={};[1,2,3,4,5].forEach(function(i){stn["STATION "+i]={name:"STATION "+i,stores:0,qty:0,tester:0,target:0,boxes:0,wt:0}});
+  var area={};
+  Object.keys(stores).forEach(function(c){
+    var x=stores[c],s=stn[x.station]||(stn[x.station]={name:x.station,stores:0,qty:0,tester:0,target:0,boxes:0,wt:0});
+    s.stores++;s.qty+=x.qty;s.tester+=x.tester;s.target+=x.target;s.boxes+=x.boxes;s.wt+=x.wt;
+    var an=x.area||"(walang area)",a=area[an]||(area[an]={name:an,stores:0,qty:0,target:0});a.stores++;a.qty+=x.qty;a.target+=x.target;
+  });
+  var byStation=Object.keys(stn).sort().map(function(k){return stn[k]});
+  var byArea=Object.keys(area).sort().map(function(k){return area[k]});
+  var tot={stores:Object.keys(stores).length,qty:0,tester:0,target:0,boxes:0,wt:0,sku:rows.reduce(function(a,r){return a+r.sku},0)};
+  byStation.forEach(function(s){tot.qty+=s.qty;tot.tester+=s.tester;tot.target+=s.target;tot.boxes+=s.boxes;tot.wt+=s.wt});
+  tot.os=tot.target-tot.qty;
+  return {rows:rows,byStation:byStation,byArea:byArea,tot:tot};
+}
+function rpOs(n){return '<span class="pill '+(n>0?"warn":n<0?"bad":"ok")+'">'+(n>0?"":n<0?"+":"")+fmt(n<0?-n:n)+(n<0?" sobra":"")+"</span>"}
+function renderReport(){if(!$("#rp-root"))buildReport();fillReport(false)}
+function buildReport(){
+  $("#view").innerHTML='<div id="rp-root"><div id="rp-sum"></div>'+
+   '<section class="card" style="margin-top:16px"><div class="row" style="margin-bottom:10px;align-items:flex-end"><h2 style="margin:0;flex:1 1 240px">Detalye: bawat store, DR # at brand</h2>'+
+   '<div style="flex:1 1 240px"><label for="rp-q">Hanapin</label><input id="rp-q" autocomplete="off" placeholder="store, brand, DR #, station"></div></div><div id="rp-detail"></div></section></div>';
+  $("#rp-q").addEventListener("input",function(){RP.q=this.value;fillReport(true)});
+  $("#rp-root").addEventListener("click",function(e){if(e.target.closest("#rp-xl"))rpExcel()});
+}
+function fillReport(onlyDetail){
+  var D=RP.d=reportData(),t=D.tot;
+  if(!onlyDetail){
+    var h='<section class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Report ng araw: '+esc(day)+'</h2><button class="btn" id="rp-xl"'+(D.rows.length||t.target?"":" disabled")+'>I-download (Excel)</button></div>'+
+     '<div class="stat" style="margin-top:12px">'+[["Stores",fmt(t.stores)],["Na-scan (qty)",fmt(t.qty)],["Tester/GWP",fmt(t.tester)],["Target",fmt(t.target)],["O/S",fmt(t.os)],["SKU",fmt(t.sku)],["Box",fmt(t.boxes)]].map(function(x){return "<div><span>"+x[0]+'</span><b class="bignum">'+x[1]+"</b></div>"}).join("")+"</div>"+
+     '<p style="color:var(--muted);font-size:12px;margin:10px 0 0">Target = P.O. ng store ngayong araw (kung may na-upload), kung wala ay target sa batching. O/S = target na bawas ang na-scan. Ang SKU ay kabuuan ng SKU kada store at brand.</p></section>'+
+     '<div class="cols" style="margin-top:16px"><section class="card"><h2>Bawat station</h2><div class="tw"><table><thead><tr><th>Station</th><th class="num">Store</th><th class="num">Na-scan</th><th class="num">Target</th><th class="num">O/S</th><th class="num">Box</th></tr></thead><tbody>'+
+     D.byStation.map(function(s){return "<tr><td><b>"+esc(s.name)+'</b></td><td class="num">'+fmt(s.stores)+'</td><td class="num">'+fmt(s.qty)+'</td><td class="num">'+fmt(s.target)+'</td><td class="num">'+rpOs(s.target-s.qty)+'</td><td class="num">'+fmt(s.boxes)+"</td></tr>"}).join("")+
+     '<tr><td><b>KABUUAN</b></td><td class="num"><b>'+fmt(t.stores)+'</b></td><td class="num"><b>'+fmt(t.qty)+'</b></td><td class="num"><b>'+fmt(t.target)+'</b></td><td class="num">'+rpOs(t.os)+'</td><td class="num"><b>'+fmt(t.boxes)+"</b></td></tr></tbody></table></div></section>"+
+     '<section class="card"><h2>Bawat area / GSM</h2><div class="tw"><table><thead><tr><th>Area</th><th class="num">Store</th><th class="num">Na-scan</th><th class="num">Target</th></tr></thead><tbody>'+
+     D.byArea.map(function(a){return "<tr><td>"+esc(a.name)+'</td><td class="num">'+fmt(a.stores)+'</td><td class="num">'+fmt(a.qty)+'</td><td class="num">'+fmt(a.target)+"</td></tr>"}).join("")+"</tbody></table></div></section></div>";
+    $("#rp-sum").innerHTML=h;
+  }
+  var q=RP.q.trim().toLowerCase(),list=D.rows.filter(function(r){return !q||(r.station+" "+r.code+" "+r.name+" "+r.dr+" "+r.brand).toLowerCase().indexOf(q)>=0});
+  $("#rp-detail").innerHTML=!D.rows.length?'<div class="empty">Wala pang na-scan sa '+esc(day)+".</div>":
+   '<div class="tw" style="max-height:560px"><table><thead><tr><th>Station</th><th>Store</th><th>Store name</th><th>DR #</th><th>Brand</th><th class="num">Qty</th><th class="num">Tester</th><th class="num">SKU</th><th class="num">Box</th><th>Type</th><th>Area</th></tr></thead><tbody>'+
+   list.slice(0,800).map(function(r){return "<tr><td>"+esc(r.station)+'</td><td class="mono">'+esc(r.code)+"</td><td>"+esc(r.name)+'</td><td class="mono">'+esc(r.dr)+"</td><td>"+esc(r.brand)+'</td><td class="num">'+fmt(r.qty)+'</td><td class="num">'+(r.tester?fmt(r.tester):"")+'</td><td class="num">'+r.sku+'</td><td class="num">'+(r.box===""?"":fmt(r.box))+"</td><td>"+esc(r.type)+"</td><td>"+esc(r.area)+"</td></tr>"}).join("")+"</tbody></table></div>"+
+   (list.length>800?'<p style="color:var(--muted);font-size:12px">Unang 800 lang ang ipinapakita. Kumpleto sa Excel.</p>':"");
+}
+function rpExcel(){
+  var D=RP.d||reportData(),t=D.tot,sum=[["TEAM JHAMES: REPORT NG ARAW"],["PETSA",day],[],["STATION","STORE","NA-SCAN","TESTER/GWP","TARGET","O/S","BOX"]];
+  D.byStation.forEach(function(s){sum.push([s.name,s.stores,s.qty,s.tester,s.target,s.target-s.qty,s.boxes])});
+  sum.push(["KABUUAN",t.stores,t.qty,t.tester,t.target,t.os,t.boxes],[],["TOTAL SKU",t.sku],[],["AREA / GSM","STORE","NA-SCAN","TARGET"]);
+  D.byArea.forEach(function(a){sum.push([a.name,a.stores,a.qty,a.target])});
+  var det=[["STATION","STORE CODE","STORE NAME","DR #","BRAND","QTY","TESTER/GWP","SKU","BOX","TYPE","AREA / GSM"]];
+  D.rows.forEach(function(r){det.push([r.station,r.code,r.name,r.dr,r.brand,r.qty,r.tester||"",r.sku,r.box,r.type,r.area])});
+  saveXlsx("REPORT "+day+".xlsx",[{name:"SUMMARY",rows:sum,plain:true,cols:[22,10,12,12,12,10,8]},{name:"DETAIL",rows:det,plain:true,cols:[12,11,32,18,24,8,11,6,6,11,20]}]);
+}
 
 /* ---------- boot ---------- */
 function init(){
