@@ -843,7 +843,7 @@ function buildPick(){
    '<div class="stack"><section class="card" id="k-po-card"><h2>P.O. ng store</h2><div id="k-po"></div></section><section class="card"><h2>Mga napick ko sa store na ito</h2><div id="k-list"></div></section></div></div>'+
    '<datalist id="dl-pickers"><option value="BU1"><option value="BU2"><option value="BU3"><option value="BU4"></datalist>'+batchList();
   $("#k-station").value=P.station;$("#k-picker").value=P.picker;$("#k-batch").value=P.batch;$("#k-store").value=P.store;
-  ["station","picker","batch","store"].forEach(function(k){$("#k-"+k).addEventListener("input",function(e){P[k]=e.target.value;ls("tj.p."+k,P[k]);if(k==="store"){var bi=batchInfo(pad4(P.store));if(bi&&bi[4]){P.batch=bi[4];$("#k-batch").value=bi[4];ls("tj.p.batch",bi[4])}}if(k==="picker")P.poBu="";pickCard();pickList();poCard()})});
+  ["station","picker","batch","store"].forEach(function(k){$("#k-"+k).addEventListener("input",function(e){P[k]=e.target.value;ls("tj.p."+k,P[k]);if(k==="store"){setStationFor(pad4(P.store));var bi=batchInfo(pad4(P.store));if(bi&&bi[4]){P.batch=bi[4];$("#k-batch").value=bi[4];ls("tj.p.batch",bi[4])}}if(k==="picker")P.poBu="";pickCard();pickList();poCard()})});
   $("#k-bc").addEventListener("input",pickLook);$("#k-qty").addEventListener("input",pickLook);
   $("#k-jobs").addEventListener("click",function(e){var r=e.target.closest("[data-jstore]");if(r)jobOpen(r.dataset.jstore,r.dataset.jbu)});
   $("#k-jobs").addEventListener("keydown",function(e){if(e.key==="Enter"){var r=e.target.closest&&e.target.closest("[data-jstore]");if(r)jobOpen(r.dataset.jstore,r.dataset.jbu)}});
@@ -858,7 +858,7 @@ function pickCard(){
   var c=pad4(P.store),el=$("#k-card");if(!el)return;
   if(!c){el.innerHTML='<span style="color:var(--muted)">Ilagay ang store code. Dapat tama ang batch at store para makita ng checker.</span>';return}
   var si=storeInfo(c),bi=batchInfo(c);
-  el.innerHTML="<b>"+esc((si&&si[0])||(bi&&bi[1])||"Hindi nahanap")+'</b> <span class="mono" style="color:var(--muted)">WC-'+esc(c)+"</span>"+(bi?'<div style="color:var(--muted)">Table '+bi[3]+" · target "+fmt(bi[2])+"</div>":"");
+  el.innerHTML="<b>"+esc((si&&si[0])||(bi&&bi[1])||"Hindi nahanap")+'</b> <span class="mono" style="color:var(--muted)">WC-'+esc(c)+"</span>"+(stationFor(c)?'<div style="margin-top:8px"><span class="pill ok" style="font-size:15px;padding:5px 12px">ILAGAY SA STATION '+stationFor(c)+"</span>"+(P.station!=="STATION "+stationFor(c)?' <span class="pill warn">Hindi tugma ang Station sa itaas</span>':"")+"</div>":"")+(bi?'<div style="color:var(--muted)">target '+fmt(bi[2])+"</div>":"");
 }
 function pickLook(){var bc=$("#k-bc").value.trim(),it=itemMap[bc],el=$("#k-item");
   el.innerHTML=(!bc?'<span style="color:var(--muted)">I-scan ang barcode.</span>':it?"<b>"+esc(it[1])+"</b> · "+esc(it[2]):'<span class="pill warn">Wala sa item master</span> Maidadagdag pa rin.')+poLookInfo(bc)}
@@ -1182,6 +1182,18 @@ function jobBatchMap(){
   S._jb={src:S.jobs,m:m};return m;
 }
 function jobBatch(store){return jobBatchMap()[store]||null}
+// Station (table) ng store: galing sa batching ng job order, kung wala ay sa master batching. Ibinabalik ang "1" hanggang "5" o "".
+function stationFor(store){
+  var jb=jobBatch(store),t=jb&&jb.table?String(jb.table).match(/\d+/):null;
+  if(!t){var bi=batchInfo(store);t=bi&&bi[3]?String(bi[3]).match(/\d+/):null}
+  return t&&/^[1-5]$/.test(t[0])?t[0]:"";
+}
+// Ilagay agad sa Station dropdown ang station ng store para hindi na manghula si picker
+function setStationFor(store){
+  var n=stationFor(store);if(!n)return;
+  var v="STATION "+n;if(P.station===v)return;
+  P.station=v;ls("tj.p.station",v);var el=$("#k-station");if(el)el.value=v;
+}
 function batchNo(b){var m=String(b||"").match(/(\d+)/);return m?Number(m[1]):9999}
 function jobWho(store,bu){var m=jobMap();return m[jobKey(store,bu)]||m[jobKey("*",bu)]||""}
 function jobHas(){return S.jobs.some(function(j){return j.bu!=="#B"})}
@@ -1209,14 +1221,14 @@ function jobCard(){
   var list=jobMine();
   if(!list.length){el.innerHTML='<div class="empty">Wala pang naka-assign na trabaho sa iyo ngayong araw.</div>';return}
   var open=list.filter(function(x){return !x.done}).length;
-  el.innerHTML='<div style="color:var(--muted);margin:0 0 8px">'+open+" ang hindi pa tapos, "+(list.length-open)+' ang tapos na. I-click ang trabaho para mabuksan.</div><div class="tw" style="max-height:340px"><table><thead><tr><th>Batch</th><th>Store</th><th>BU</th><th class="num">Napick</th><th class="num">Hiningi</th><th></th></tr></thead><tbody>'+
+  el.innerHTML='<div style="color:var(--muted);margin:0 0 8px">'+open+" ang hindi pa tapos, "+(list.length-open)+' ang tapos na. I-click ang trabaho para mabuksan.</div><div class="tw" style="max-height:340px"><table><thead><tr><th>Batch</th><th>Station</th><th>Store</th><th>BU</th><th class="num">Napick</th><th class="num">Hiningi</th><th></th></tr></thead><tbody>'+
    list.map(function(x,ix){var si=storeInfo(x.store),on=pad4(P.store)===x.store&&nb(P.picker)===x.bu,nx=!x.done&&list.findIndex(function(y){return !y.done})===ix;
-     return '<tr class="porow'+(x.done?" done":"")+'" data-jstore="'+esc(x.store)+'" data-jbu="'+esc(x.bu)+'" tabindex="0"'+(on?' style="outline:2px solid var(--accent,#0b5fff)"':"")+'><td><b>'+esc(x.batch||"—")+"</b></td><td class=\"wrap2\"><b>"+esc((si&&si[0])||"")+'</b> <span class="mono" style="color:var(--muted)">'+esc(x.store)+"</span></td><td><b>"+esc(x.bu)+'</b></td><td class="num">'+fmt(x.got)+'</td><td class="num">'+fmt(x.qty)+"</td><td>"+(x.done?'<span class="pill ok">Tapos</span>':on?'<span class="pill mute">Bukas</span>':nx?'<span class="pill warn">Susunod</span>':"")+"</td></tr>"}).join("")+"</tbody></table></div>";
+     return '<tr class="porow'+(x.done?" done":"")+'" data-jstore="'+esc(x.store)+'" data-jbu="'+esc(x.bu)+'" tabindex="0"'+(on?' style="outline:2px solid var(--accent,#0b5fff)"':"")+'><td><b>'+esc(x.batch||"—")+'</b></td><td style="white-space:nowrap"><b>'+(stationFor(x.store)?"Station "+stationFor(x.store):"—")+"</b></td><td class=\"wrap2\"><b>"+esc((si&&si[0])||"")+'</b> <span class="mono" style="color:var(--muted)">'+esc(x.store)+"</span></td><td><b>"+esc(x.bu)+'</b></td><td class="num">'+fmt(x.got)+'</td><td class="num">'+fmt(x.qty)+"</td><td>"+(x.done?'<span class="pill ok">Tapos</span>':on?'<span class="pill mute">Bukas</span>':nx?'<span class="pill warn">Susunod</span>':"")+"</td></tr>"}).join("")+"</tbody></table></div>";
 }
 function jobOpen(store,bu){
   P.store=store;ls("tj.p.store",store);P.picker=/^BU\d+$/.test(bu)?bu:"";ls("tj.p.picker",P.picker);P.poBu="";
   var jb=jobBatch(store),bi=batchInfo(store);if(jb&&jb.batch){P.batch=jb.batch;ls("tj.p.batch",P.batch)}else if(bi&&bi[4]){P.batch=bi[4];ls("tj.p.batch",bi[4])}
-  $("#k-store").value=P.store;$("#k-picker").value=P.picker;$("#k-batch").value=P.batch;
+  $("#k-store").value=P.store;$("#k-picker").value=P.picker;$("#k-batch").value=P.batch;setStationFor(store);
   pickCard();pickList();poCard();jobCard();
   var b=$("#k-bc");if(b)b.focus();
 }
@@ -1224,7 +1236,7 @@ function jobOpen(store,bu){
 function jobSync(){
   if(!jobOn())return;
   var c=pad4(P.store);if(!c)return;
-  var jb0=jobBatch(c);
+  var jb0=jobBatch(c);setStationFor(c);
   if(jb0&&jb0.batch&&nb(P.batch)!==nb(jb0.batch)){P.batch=jb0.batch;ls("tj.p.batch",P.batch);var bx=$("#k-batch");if(bx)bx.value=P.batch}
   var mine=S.po.filter(function(r){return r.store===c&&jobWho(c,r.bu||"WALANG BU")===ME.name}).map(function(r){return r.bu||"WALANG BU"});
   mine=mine.filter(function(b,i){return mine.indexOf(b)===i}).sort();
